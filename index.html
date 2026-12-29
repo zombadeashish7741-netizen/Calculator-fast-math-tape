@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <meta name="theme-color" content="#0b0c10" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>Calculator: Fast Math &amp; Tape</title>
+  <style>
+    :root {
+      --bg: #0b0c10;
+      --panel: #14171f;
+      --key: #1f2430;
+      --key-hover: #2a3140;
+      --op: #ff9f0a;
+      --op-text: #0b0c10;
+      --fn: #2d3342;
+      --eq: #30d158;
+      --text: #f5f7fa;
+      --muted: #9aa3b2;
+      --err: #ff453a;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overscroll-behavior: none;
+    }
+
+    .app {
+      min-height: 100dvh;
+      max-width: 520px;
+      margin: 0 auto;
+      padding: 14px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 12px;
+    }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 6px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .badge {
+      background: var(--panel);
+      border: 1px solid #262c3a;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .screen {
+      background: var(--panel);
+      border: 1px solid #232936;
+      border-radius: 22px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 8px;
+      min-height: 150px;
+      overflow: hidden;
+    }
+
+    .expr {
+      color: var(--muted);
+      font-size: 16px;
+      text-align: right;
+      min-height: 22px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .display {
+      font-size: clamp(34px, 9vw, 56px);
+      font-weight: 650;
+      text-align: right;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .display::-webkit-scrollbar { display: none; }
+    .display.err { color: var(--err); }
+
+    .mem-row {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .keypad {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 16px;
+      font-family: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+      transition: transform 0.05s ease, background 0.12s ease;
+    }
+
+    button:active { transform: scale(0.96); }
+
+    .mem-btn {
+      padding: 10px 6px;
+      font-size: 13px;
+      background: #191d27;
+      color: var(--muted);
+      border: 1px solid #262c3a;
+    }
+    .mem-btn.active, .top .active { color: var(--op); border-color: var(--op); }
+
+    .key {
+      min-height: 64px;
+      font-size: 24px;
+      background: var(--key);
+      color: var(--text);
+    }
+    .key:hover { background: var(--key-hover); }
+
+    .fn { background: var(--fn); color: var(--text); font-size: 20px; }
+    .op { background: var(--op); color: var(--op-text); font-size: 26px; }
+    .eq { background: var(--eq); color: #07130a; font-size: 28px; }
+
+    .history {
+      background: var(--panel);
+      border: 1px solid #232936;
+      border-radius: 16px;
+      padding: 10px 12px;
+      max-height: 112px;
+      overflow-y: auto;
+      font-size: 13px;
+    }
+
+    .history-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .history-clear {
+      background: transparent;
+      color: var(--op);
+      padding: 2px 6px;
+      font-size: 12px;
+      border-radius: 8px;
+    }
+
+    .hist-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 4px 0;
+      border-top: 1px solid #1f2533;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .hist-item strong { color: var(--text); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main class="app" aria-label="Calculator">
+    <div class="top">
+      <span class="badge">Fast Math &amp; Tape</span>
+      <span id="memBadge">M: 0</span>
+    </div>
+
+    <section class="screen" aria-live="polite">
+      <div class="expr" id="expr"></div>
+      <div class="display" id="display">0</div>
+    </section>
+
+    <section>
+      <div class="mem-row">
+        <button class="mem-btn" type="button" data-mem="MC">MC</button>
+        <button class="mem-btn" type="button" data-mem="MR">MR</button>
+        <button class="mem-btn" type="button" data-mem="M+">M+</button>
+        <button class="mem-btn" type="button" data-mem="M-">M-</button>
+        <button class="mem-btn" type="button" data-mem="MS">MS</button>
+      </div>
+
+      <div class="keypad">
+        <button class="key fn" type="button" data-action="clear">AC</button>
+        <button class="key fn" type="button" data-action="backspace">⌫</button>
+        <button class="key fn" type="button" data-action="percent">%</button>
+        <button class="key op" type="button" data-op="/">÷</button>
+
+        <button class="key" type="button" data-digit="7">7</button>
+        <button class="key" type="button" data-digit="8">8</button>
+        <button class="key" type="button" data-digit="9">9</button>
+        <button class="key op" type="button" data-op="*">×</button>
+
+        <button class="key" type="button" data-digit="4">4</button>
+        <button class="key" type="button" data-digit="5">5</button>
+        <button class="key" type="button" data-digit="6">6</button>
+        <button class="key op" type="button" data-op="-">−</button>
+
+        <button class="key" type="button" data-digit="1">1</button>
+        <button class="key" type="button" data-digit="2">2</button>
+        <button class="key" type="button" data-digit="3">3</button>
+        <button class="key op" type="button" data-op="+">+</button>
+
+        <button class="key fn" type="button" data-action="sign">+/−</button>
+        <button class="key" type="button" data-digit="0">0</button>
+        <button class="key" type="button" data-action="dot">.</button>
+        <button class="key eq" type="button" data-action="equals">=</button>
+      </div>
+    </section>
+
+    <section class="history">
+      <div class="history-head">
+        <span>Tape (tap to reuse)</span>
+        <button class="history-clear" id="clearHist" type="button">Clear</button>
+      </div>
+      <div id="histList"></div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const MAX_LEN = 16;
+      const STORAGE_KEY = "calcfast_state_v1";
+
+      const state = {
+        current: "0",
+        prev: null,
+        op: null,
+        overwrite: false,
+        expr: "",
+        memory: 0,
+        error: false,
+        history: []
+      };
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const saved = JSON.parse(raw);
+          if (typeof saved.memory === "number" && Number.isFinite(saved.memory)) {
+            state.memory = saved.memory;
+          }
+          if (Array.isArray(saved.history)) {
+            state.history = saved.history
+              .filter(x => x && typeof x.expr === "string" && typeof x.res === "string")
+              .slice(0, 30);
+          }
+        } catch {}
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            memory: state.memory,
+            history: state.history.slice(0, 30)
+          }));
+        } catch {}
+      }
+
+      const elDisplay = document.getElementById("display");
+      const elExpr = document.getElementById("expr");
+      const elMemBadge = document.getElementById("memBadge");
+      const elHistList = document.getElementById("histList");
+
+      const sym = { "+": "+", "-": "−", "*": "×", "/": "÷" };
+
+      function formatNum(numStr) {
+        if (numStr === "Error") return "Error";
+        if (numStr.endsWith(".")) {
+          const intPart = numStr.slice(0, -1);
+          return formatNum(intPart) + ".";
+        }
+        const n = Number(numStr);
+        if (!Number.isFinite(n)) return "Error";
+        if (Math.abs(n) >= 1e15 || (Math.abs(n) > 0 && Math.abs(n) < 1e-9)) {
+          return n.toExponential(6).replace(/\.?0+e/, "e");
+        }
+        const parts = numStr.split(".");
+        const intFormatted = Number(parts[0]).toLocaleString("en-US");
+        return parts.length > 1 ? `${intFormatted}.${parts[1]}` : intFormatted;
+      }
+
+      function compute(aStr, bStr, op) {
+        const a = Number(aStr);
+        const b = Number(bStr);
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+        let res;
+        switch (op) {
+          case "+": res = a + b; break;
+          case "-": res = a - b; break;
+          case "*": res = a * b; break;
+          case "/":
+            if (b === 0) return null;
+            res = a / b;
+            break;
+          default: return null;
+        }
+        if (!Number.isFinite(res)) return null;
+        return String(Number(res.toPrecision(12)));
+      }
+
+      function render() {
+        elDisplay.textContent = state.error ? "Error" : formatNum(state.current);
+        elDisplay.classList.toggle("err", state.error);
+        elExpr.textContent = state.expr;
+        elMemBadge.textContent = `M: ${state.memory}`;
+        elMemBadge.classList.toggle("active", state.memory !== 0);
+
+        const frag = document.createDocumentFragment();
+        for (const item of state.history.slice(0, 12)) {
+          const row = document.createElement("div");
+          row.className = "hist-item";
+          const span = document.createElement("span");
+          span.textContent = item.expr;
+          const strong = document.createElement("strong");
+          strong.textContent = formatNum(item.res);
+          row.append(span, strong);
+          row.addEventListener("click", () => {
+            state.error = false;
+            state.current = item.res;
+            state.overwrite = true;
+            render();
+          });
+          frag.appendChild(row);
+        }
+        elHistList.replaceChildren(frag);
+      }
+
+      function clearAll() {
+        state.current = "0";
+        state.prev = null;
+        state.op = null;
+        state.overwrite = false;
+        state.expr = "";
+        state.error = false;
+        render();
+      }
+
+      function inputDigit(d) {
+        if (state.error) clearAll();
+        if (state.overwrite) {
+          state.current = d;
+          state.overwrite = false;
+        } else {
+          if (state.current.replace("-", "").replace(".", "").length >= MAX_LEN) return;
+          state.current = state.current === "0" ? d : state.current + d;
+        }
+        render();
+      }
+
+      function inputDot() {
+        if (state.error) clearAll();
+        if (state.overwrite) {
+          state.current = "0.";
+          state.overwrite = false;
+        } else if (!state.current.includes(".")) {
+          state.current += ".";
+        }
+        render();
+      }
+
+      function toggleSign() {
+        if (state.error || state.current === "0") return;
+        state.current = state.current.startsWith("-")
+          ? state.current.slice(1)
+          : "-" + state.current;
+        render();
+      }
+
+      function backspace() {
+        if (state.error) { clearAll(); return; }
+        if (state.overwrite) return;
+        if (state.current.length <= 1 || (state.current.length === 2 && state.current.startsWith("-"))) {
+          state.current = "0";
+        } else {
+          state.current = state.current.slice(0, -1);
+        }
+        render();
+      }
+
+      function percent() {
+        if (state.error) return;
+        const val = Number(state.current);
+        if (!Number.isFinite(val)) return;
+        const res = state.prev !== null && state.op
+          ? (Number(state.prev) * val) / 100
+          : val / 100;
+        state.current = String(Number(res.toPrecision(12)));
+        state.overwrite = true;
+        render();
+      }
+
+      function setOp(nextOp) {
+        if (state.error) return;
+        if (state.prev !== null && state.op && !state.overwrite) {
+          const res = compute(state.prev, state.current, state.op);
+          if (res === null) {
+            state.error = true;
+            render();
+            return;
+          }
+          state.current = res;
+          state.prev = res;
+        } else {
+          state.prev = state.current;
+        }
+        state.op = nextOp;
+        state.overwrite = true;
+        state.expr = `${formatNum(state.prev)} ${sym[nextOp]}`;
+        render();
+      }
+
+      function equals() {
+        if (state.error || state.prev === null || !state.op) return;
+        const res = compute(state.prev, state.current, state.op);
+        if (res === null) {
+          state.error = true;
+          render();
+          return;
+        }
+        const fullExpr = `${formatNum(state.prev)} ${sym[state.op]} ${formatNum(state.current)} =`;
+        state.history.unshift({ expr: fullExpr, res });
+        state.history = state.history.slice(0, 30);
+        state.expr = fullExpr;
+        state.current = res;
+        state.prev = null;
+        state.op = null;
+        state.overwrite = true;
+        saveState();
+        render();
+      }
+
+      function memAction(type) {
+        const val = Number(state.current);
+        if (type === "MC") state.memory = 0;
+        else if (type === "MR" && !state.error) {
+          state.current = String(state.memory);
+          state.overwrite = true;
+        } else if (type === "M+" && Number.isFinite(val)) state.memory += val;
+        else if (type === "M-" && Number.isFinite(val)) state.memory -= val;
+        else if (type === "MS" && Number.isFinite(val)) state.memory = val;
+        saveState();
+        render();
+      }
+
+      document.querySelector(".app").addEventListener("click", (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        if (btn.dataset.digit) return inputDigit(btn.dataset.digit);
+        if (btn.dataset.op) return setOp(btn.dataset.op);
+        if (btn.dataset.mem) return memAction(btn.dataset.mem);
+        switch (btn.dataset.action) {
+          case "clear": return clearAll();
+          case "backspace": return backspace();
+          case "percent": return percent();
+          case "sign": return toggleSign();
+          case "dot": return inputDot();
+          case "equals": return equals();
+        }
+      });
+
+      document.getElementById("clearHist").addEventListener("click", () => {
+        state.history = [];
+        saveState();
+        render();
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.key >= "0" && e.key <= "9") return inputDigit(e.key);
+        if (["+", "-", "*", "/"].includes(e.key)) return setOp(e.key);
+        if (e.key === ".") return inputDot();
+        if (e.key === "%") return percent();
+        if (e.key === "Enter" || e.key === "=") { e.preventDefault(); return equals(); }
+        if (e.key === "Backspace") return backspace();
+        if (e.key === "Escape") return clearAll();
+      });
+
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        });
+      }
+
+      loadState();
+      render();
+    })();
+  </script>
+</body>
+</html>
