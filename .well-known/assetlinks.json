@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.zombadeashish7741_netizen.twa",
+        "sha256_cert_fingerprints": ["43:D8:8F:58:AC:B4:98:2B:AC:45:1B:66:CA:05:C1:DA:F5:8A:15:93:54:66:4D:1A:C7:0C:95:89:79:55:BC:B2"]
+      }
+    }]
